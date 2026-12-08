@@ -16,12 +16,20 @@ type Reader struct {
 	reader *kafka.Reader
 }
 
-func NewReader(lc fx.Lifecycle, cfg config.Kafka) *Reader {
+type Logger interface {
+	Errorf(format string, v ...any)
+}
+
+func NewReader(lc fx.Lifecycle, cfg config.Kafka, log Logger) *Reader {
+	if len(cfg.ReadTopic) == 0 {
+		log.Errorf("kafka read topic required")
+		return nil
+	}
 	r := &Reader{
 		reader: kafka.NewReader(kafka.ReaderConfig{
 			Brokers:  []string{fmt.Sprintf("%s:%s", cfg.Host, cfg.Port)},
 			GroupID:  cfg.GroupID,
-			Topic:    cfg.Topic,
+			Topic:    cfg.ReadTopic,
 			MaxBytes: MaxBytes,
 		}),
 	}

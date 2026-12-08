@@ -14,11 +14,15 @@ type Writer struct {
 	writer *kafka.Writer
 }
 
-func NewWriter(lc fx.Lifecycle, cfg config.Kafka) *Writer {
+func NewWriter(lc fx.Lifecycle, cfg config.Kafka, log Logger) *Writer {
+	if len(cfg.WriteTopic) == 0 {
+		log.Errorf("kafka write topic required")
+		return nil
+	}
 	w := &Writer{
 		writer: &kafka.Writer{
 			Addr:                   kafka.TCP(fmt.Sprintf("%s:%s", cfg.Host, cfg.Port)),
-			Topic:                  cfg.Topic,
+			Topic:                  cfg.WriteTopic,
 			AllowAutoTopicCreation: true,
 			BatchTimeout:           500 * time.Millisecond,
 		},

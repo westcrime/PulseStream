@@ -10,12 +10,31 @@ services:
     environment:
       KAFKA_HOST: kafka
       KAFKA_PORT: 9092
-      KAFKA_TOPIC: telemetry
+      KAFKA_WRITE_TOPIC: telemetry
       KAFKA_GROUP_ID: group
       HTTP_HOST: 0.0.0.0
       HTTP_PORT: 8081
     ports:
       - "8081:8081"
+    depends_on:
+      - kafka
+    networks:
+      - kafka-net
+
+  processor:
+    build:
+      context: .
+      dockerfile: services/processor/Dockerfile
+    environment:
+      KAFKA_HOST: kafka
+      KAFKA_PORT: 9092
+      KAFKA_READ_TOPIC: telemetry
+      KAFKA_WRITE_TOPIC: processed-events
+      KAFKA_GROUP_ID: group
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: 8081
+    ports:
+      - "8082:8081"
     depends_on:
       - kafka
     networks:
@@ -46,7 +65,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: admin
     volumes:
       - grafana-data:/var/lib/grafana
-      - ./services/ingestion/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
     networks:

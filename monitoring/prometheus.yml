@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: processor
+    static_configs:
+      - targets: ['processor:8081','ingestion:8081']
