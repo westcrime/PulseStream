@@ -3,6 +3,9 @@ package kafka
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
 	"time"
 	"uuid"
 
@@ -31,45 +34,49 @@ func New(log Logger, writer *kafka.Writer, reader *kafka.Reader) *Handler {
 	}
 }
 
-func (h *Handler) Run(ctx context.Context) {
+func (h *Handler) Run(ctx context.Context) error {
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-			msg, err := h.reader.Fetch(ctx)
-			if err != nil {
-				h.log.Errorf("failed to read data from kafka: %v", err)
-				// TODO: Add publishing to DLQ
-				metrics.ProcessErrors.Inc()
-				continue
+		msg, err := h.reader.Fetch(ctx)
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, io.EOF) {
+				return nil
 			}
+			h.log.Errorf("fetch: %v", err)
+			metrics.ProcessErrors.Inc()
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return nil
+			}
+			continue
+		}
 
-			ctxWithTimeout, _ := context.WithTimeout(ctx, time.Second)
-			go func() {
-				err := h.handle(ctxWithTimeout, msg)
-				if err != nil {
-					// TODO: Add publishing to DLQ
-					metrics.ProcessErrors.Inc()
-				}
-			}()
+		h.log.Printf("new msg: %s", string(msg.Value))
+		if err := h.handle(ctx, msg); err != nil {
+			metrics.ProcessErrors.Inc()
+			// TODO: DLQ
+		}
+		if err := h.reader.Commit(ctx, msg); err != nil {
+			h.log.Errorf("commit: %v", err)
 		}
 	}
 }
 
 func (h *Handler) handle(ctx context.Context, msg kafkago.Message) error {
-	h.log.Printf(string(msg.Value))
-	var telemetryEvent models.TelemetryEvent
-	err := json.Unmarshal(msg.Value, &telemetryEvent)
-	if err != nil {
-		h.log.Errorf("failed to unmarshal telemetry event: %v", err)
-		return err
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	var ev models.TelemetryEvent
+	if err := json.Unmarshal(msg.Value, &ev); err != nil {
+		return fmt.Errorf("unmarshal: %w", err)
 	}
-	kafkaMessage, err := mapEvent(process(telemetryEvent))
-	err = h.writer.Write(ctx, []kafkago.Message{kafkaMessage})
+
+	out, err := mapEvent(process(ev))
 	if err != nil {
-		h.log.Errorf("failed to write data to kafka: %v", err)
-		return err
+		return fmt.Errorf("map: %w", err)
+	}
+	if err := h.writer.Write(ctx, []kafkago.Message{out}); err != nil {
+		return fmt.Errorf("write: %w", err)
 	}
 	return nil
 }
