@@ -41,6 +41,7 @@ func main() {
 				fx.As(new(http.Logger)),
 				fx.As(new(batcher.Logger)),
 				fx.As(new(handlers.Logger)),
+				fx.As(new(kafka.Logger)),
 			),
 
 			kafka.NewWriter,
